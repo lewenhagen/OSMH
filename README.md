@@ -62,15 +62,15 @@ python main.py --generate --hotspot <file.csv> [options]
 ```
 
 **Two kinds of input**
-- **One polygon.** Candidate cameras may be anywhere inside it, and PAI is measured against it.
+- **One polygon.** Candidate observers may be anywhere inside it, and PAI is measured against it.
 - **A list of centroids.** Candidates exist only inside a circle of `--distance` metres around each centroid. PAI is measured against a reference polygon, the one the centroids were made from, which you must give with `--polygon FILE`. That makes PAI comparable with a run on the polygon itself.
 
 **How it works**
 1. The area is cut into square tiles (`--tile_size`). Each tile is handled independently, in parallel.
 2. A tile reads only the buildings and crimes in its own box plus a margin of `--distance`, so memory per worker does not depend on the size of the area. Crimes are grouped by location (rounded to 6 decimals; every crime at a location still counts), and crimes recorded inside a building are dropped.
 3. In each tile, lattice points (every `--grid_size` metres) inside the area and outside buildings are the candidates. A point needs at least `--prefilter_min_crimes` crimes within `--distance`, otherwise it could never see enough crimes.
-4. For each candidate, rays are cast from the camera to every building corner within reach (plus evenly spaced rays), giving its viewshed. The score is the number of crimes in it. A candidate must see at least 2 crimes.
-5. Cameras are selected greedily: the candidate that sees the most crimes not yet seen by an earlier camera (then the smallest total distance) is taken. A candidate that shares crimes with earlier cameras stays in the race with its reduced count, so every crime is counted once, for the first camera that sees it. Selection stops at `--top_n` cameras, or when no candidate adds at least 2 new crimes, so without `--top_n` the result can be shorter than the list of scored candidates.
+4. For each candidate, rays are cast from the observer to every building corner within reach (plus evenly spaced rays), giving its viewshed. The score is the number of crimes in it. A candidate must see at least 2 crimes.
+5. Observers are selected greedily: the candidate that sees the most crimes not yet seen by an earlier observer (then the smallest total distance) is taken. A candidate that shares crimes with earlier observer stays in the race with its reduced count, so every crime is counted once, for the first observer that covers it. Selection stops at `--top_n` observers, or when no candidate adds at least 2 new crimes, so without `--top_n` the result can be shorter than the list of scored candidates.
 
 **Options**
 
@@ -82,11 +82,11 @@ python main.py --generate --hotspot <file.csv> [options]
 | `--buildings FILE` | `buildings/sweden.parquet` | GeoParquet file with the building footprints |
 | `--crimes PATH ...` | `crimes` | Crime CSV files, globs or folders |
 | `--year YYYY` | `all` | Only use crimes from this year |
-| `--distance N` | `100` | Camera visibility radius in metres |
+| `--distance N` | `100` | Observer visibility radius in metres |
 | `--grid_size N` | `10` | Spacing between candidate grid points in metres |
 | `--tile_size N` | `1000` | Tile side in metres (a multiple of `--grid_size`); it does not change the result, only memory and speed |
 | `--prefilter_min_crimes N` | `2` | A candidate point needs at least N crimes within `--distance`. 2 only drops points that could never score, so the result equals 1 but is faster; higher values change the result |
-| `--top_n N` | all | Keep only the top N cameras |
+| `--top_n N` | all | Keep only the top N observers |
 | `--crs CRS` | auto | Metric CRS for distances, areas and the grid, e.g. `EPSG:32618`; must use metres. Default: EPSG:3006 inside Sweden, otherwise the UTM zone of the area's centre. Use the same value for runs you want to compare |
 | `--workers N` | CPU count − 1 | Parallel worker processes |
 | `--time` | — | Print elapsed time |
@@ -104,46 +104,46 @@ python main.py --generate --hotspot ny_area.csv --buildings buildings/newyork.pa
 ```
 
 **Output** saved to `output/`, named `COPS_<input name>[_<year>][_top<N>]`:
-- `.csv` — ranked camera positions
+- `.csv` — ranked observer positions
 - `_meta.csv` — run metadata: analysis name, timestamp, elapsed time, peak memory (total and main process), `distance`, `grid_size`, `year`, `workers`, the metric CRS, and the PAI reference area and crime count (`tile_size`, `prefilter_min_crimes`, `top_n` and the input paths are not recorded)
 
 **Result CSV columns**
 
 | Column | Description |
 |--------|-------------|
-| `cam_latitude` / `cam_longitude` | Camera position (WGS84) |
+| `cam_latitude` / `cam_longitude` | Observer position (WGS84) |
 | `polygon` | Visibility polygon as WKT |
 | `unique_crimes` | JSON list of the ids of the new crimes it adds |
 | `area` | Visibility area in m² |
-| `pai` | Predictive Accuracy Index: (share of the polygon's crimes the camera adds) ÷ (share of the polygon's area it sees), both measured inside the reference polygon. Crimes within 1 m of the polygon's edge count as inside |
-| `crime_count` | Number of new crimes the camera adds, i.e. not seen by a higher ranked camera (equals the number of ids in `unique_crimes`) |
-| `total_distance_m` | Sum of the geodesic distances from the camera to all crimes in its view, each at least 1 m (used to break ties) |
-| `hotspot_rank` | Only when the centroid CSV has a `rank` column: the lowest rank among the centroid circles (radius `--distance`) that contain the camera, i.e. the hotspots that generated it |
+| `pai` | Predictive Accuracy Index: (share of the polygon's crimes the observer adds) ÷ (share of the polygon's area it sees), both measured inside the reference polygon. Crimes within 1 m of the polygon's edge count as inside |
+| `crime_count` | Number of new crimes the observer adds, i.e. not seen by a higher ranked observer (equals the number of ids in `unique_crimes`) |
+| `total_distance_m` | Sum of the geodesic distances from the observer to all crimes in its view, each at least 1 m (used to break ties) |
+| `hotspot_rank` | Only when the centroid CSV has a `rank` column: the lowest rank among the centroid circles (radius `--distance`) that contain the observer, i.e. the hotspots that generated it |
 
 ---
 
-### 2. Coverage — visibility area for existing camera positions
+### 2. Coverage — visibility area for existing observer positions
 
-Computes the visibility polygon (viewshed) for each camera position in the input file. No crime scoring or selection — just what each camera can see. Several files can be given with `--hotspots`; each gets its own output.
+Computes the visibility polygon (viewshed) for each observer position in the input file. No crime scoring or selection — just what each observer can see. Several files can be given with `--hotspots`; each gets its own output.
 
 ```bash
 python main.py --coverage --hotspot <file.csv> [options]
 ```
 
-**Input CSV** (`latitude` and `longitude` columns; a `wkt` column also works, and the centroid of each polygon is used as the camera position):
+**Input CSV** (`latitude` and `longitude` columns; a `wkt` column also works, and the centroid of each polygon is used as the observer position):
 ```
 latitude,longitude
 55.6050,13.0038
 55.6071,13.0102
 ```
 
-If a camera position is within 5 metres of a building corner, it is snapped to that corner's exterior angle bisector (0.5 m offset outward) so the viewshed covers both adjacent walls. A position inside a building is then moved to the nearest point outside it (searching up to 50 m).
+If an observer position is within 5 metres of a building corner, it is snapped to that corner's exterior angle bisector (0.5 m offset outward) so the viewshed covers both adjacent walls. A position inside a building is then moved to the nearest point outside it (searching up to 50 m).
 
 **Options:**
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--distance N` | `100` | Camera visibility radius in metres |
+| `--distance N` | `100` | Observer visibility radius in metres |
 | `--buildings FILE` | `buildings/sweden.parquet` | GeoParquet file with the building footprints |
 | `--crs CRS` | auto | Metric CRS, as above |
 | `--workers N` | CPU count − 1 | Parallel worker processes |
@@ -159,7 +159,7 @@ If a camera position is within 5 metres of a building corner, it is snapped to t
 
 ### 3. Visualise a result CSV as an interactive map
 
-Renders a `--generate` result CSV as an interactive MapLibre map (greyscale OpenStreetMap Germany tiles, no API key) with the cameras, their coverage polygons, a rank slider and an optional crime layer. The crimes are looked up by id in the crime CSV files.
+Renders a `--generate` result CSV as an interactive MapLibre map (greyscale OpenStreetMap Germany tiles, no API key) with the observers, their coverage polygons, a rank slider and an optional crime layer. The crimes are looked up by id in the crime CSV files.
 
 ```bash
 python visualize_csv.py <result.csv> [--top N] [--crimes PATH ...] [--no-crimes] [--color rank|linear]
@@ -168,10 +168,10 @@ python visualize_csv.py <result.csv> [--top N] [--crimes PATH ...] [--no-crimes]
 | Argument | Description |
 |----------|-------------|
 | `<result.csv>` | Path to a COPS result CSV |
-| `--top N` | Only show the top N cameras |
+| `--top N` | Only show the top N observers |
 | `--crimes PATH ...` | The crime CSV files used for the run (default: `crimes`) |
 | `--no-crimes` | Skip looking up and plotting crime locations |
-| `--color rank\|linear` | Colour of the viewsheds. `rank` (default) spreads the colours evenly over all cameras by the rank of their crime count. `linear` scales between the smallest and the largest count, so a few very high counts turn all the others blue |
+| `--color rank\|linear` | Colour of the viewsheds. `rank` (default) spreads the colours evenly over all observers by the rank of their crime count. `linear` scales between the smallest and the largest count, so a few very high counts turn all the others blue |
 
 Output: `<result>.html` saved next to the input CSV.
 
